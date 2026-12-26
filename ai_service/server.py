@@ -6,6 +6,7 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from core.doc_parser import parse_document_file
 from core.generator import generate_questions
 from core.schemas import ExplainRequest, GenerateRequest, VerifyRequest
 from core.similarity import check_similarity
@@ -69,6 +70,18 @@ class AIServiceHandler(BaseHTTPRequestHandler):
                     options=data.get("options", []),
                     question_type=str(data.get("questionType", "NAT")),
                     subject=str(data.get("subject", "")),
+                )
+                self._send_json(200, res)
+                return
+
+            if self.path == "/parse-doc":
+                res = parse_document_file(
+                    filename=str(data.get("filename", "upload.pdf")),
+                    content_base64=str(data.get("contentBase64", "")),
+                    paper=str(data.get("paper", "DA")),
+                    exam_year=int(data.get("examYear", 2027)),
+                    subject=str(data.get("subject", "Uploaded Document")),
+                    auto_solve=bool(data.get("autoSolve", True)),
                 )
                 self._send_json(200, res)
                 return

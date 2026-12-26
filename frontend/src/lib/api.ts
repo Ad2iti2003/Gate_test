@@ -107,6 +107,8 @@ export const api = {
   getAdminOverview: () => request<any>('/admin/overview'),
   importCsv: (rows: any[], autoSolveMissing = true) =>
     request<any>('/admin/import-csv', { method: 'POST', body: JSON.stringify({ rows, autoSolveMissing }) }),
+  importDoc: (payload: { filename: string; contentBase64: string; paper: string; examYear: number; subject: string; autoSolve: boolean; saveToDb?: boolean }) =>
+    request<any>('/admin/import-doc', { method: 'POST', body: JSON.stringify(payload) }),
   updateExamConfig: (code: string, patch: any) =>
     request<any>(`/admin/exams/${code}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 };

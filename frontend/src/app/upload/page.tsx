@@ -40,7 +40,43 @@ function parseCsvLine(line: string): string[] {
 }
 
 export default function UploadQuestionsPage() {
-  const [tab, setTab] = useState<'SINGLE' | 'BULK'>('SINGLE');
+  const [tab, setTab] = useState<'SINGLE' | 'DOC' | 'BULK'>('DOC');
+  const [docBusy, setDocBusy] = useState(false);
+  const [docResult, setDocResult] = useState<{ ok: boolean; msg: string; items?: any[] } | null>(null);
+
+  const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDocBusy(true);
+    setDocResult(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(file);
+      });
+      const res = await api.importDoc({
+        filename: file.name,
+        contentBase64: dataUrl,
+        paper,
+        examYear: 2027,
+        subject,
+        autoSolve: autoSolveMissing,
+        saveToDb: true,
+      });
+      setDocResult({
+        ok: true,
+        msg: `Extracted ${res.extractedCount} question(s) from "${res.filename}" — AI auto-solved ${res.autoSolvedCount} answer(s) & saved to MongoDB!`,
+        items: res.imported || [],
+      });
+    } catch (err: any) {
+      setDocResult({ ok: false, msg: `Error: ${err.message}` });
+    } finally {
+      setDocBusy(false);
+      e.target.value = '';
+    }
+  };
 
   // Single question form
   const [paper, setPaper] = useState<'DA' | 'CS'>('DA');
@@ -247,7 +283,15 @@ export default function UploadQuestionsPage() {
       </div>
 
       {/* Mode Tabs */}
-      <div className="flex gap-2 mb-5">
+      <div className="flex flex-wrap gap-2 mb-5">
+        <button
+          onClick={() => setTab('DOC')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+            tab === 'DOC' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
+          }`}
+        >
+          PDF / DOCX / DOC Upload (AI Auto-Solve)
+        </button>
         <button
           onClick={() => setTab('SINGLE')}
           className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
@@ -262,11 +306,61 @@ export default function UploadQuestionsPage() {
             tab === 'BULK' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
           }`}
         >
-          Bulk CSV / JSON / File Upload
+          Bulk CSV / JSON Paste
         </button>
       </div>
 
-      {tab === 'SINGLE' ? (
+      {tab === 'DOC' ? (
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-5 max-w-4xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold mb-1">Target Paper</label>
+              <select value={paper} onChange={(e) => setPaper(e.target.value as 'DA' | 'CS')} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
+                <option value="DA">GATE DA</option>
+                <option value="CS">GATE CS</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold mb-1">Subject Label</label>
+              <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. Probability & Statistics" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-purple-800 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/30 px-3 py-2 rounded-lg border border-purple-200 dark:border-purple-900 w-fit">
+            <input type="checkbox" checked={autoSolveMissing} onChange={(e) => setAutoSolveMissing(e.target.checked)} className="accent-purple-600" />
+            Auto-solve missing answers using Python SymPy &amp; AI before saving to MongoDB
+          </label>
+
+          <label className={`flex flex-col items-center justify-center p-10 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/40 dark:bg-blue-950/20 cursor-pointer hover:bg-blue-100/40 transition text-center ${docBusy ? 'opacity-60 pointer-events-none' : ''}`}>
+            <FileUp className={`w-10 h-10 text-blue-600 mb-3 ${docBusy ? 'animate-bounce' : ''}`} />
+            <div className="font-extrabold text-slate-900 dark:text-white text-base">
+              {docBusy ? 'Reading Document & Auto-Solving Questions...' : 'Click to Upload PDF, DOCX, or DOC File'}
+            </div>
+            <p className="text-xs text-slate-500 mt-1 max-w-md">
+              Supports numbered questions (<code>Q.1</code>, <code>1.</code>), options <code>(A)-(D)</code>, and optional <code>Answer: ...</code> lines. Questions without answers are automatically solved by SymPy / AI.
+            </p>
+            <input type="file" accept=".pdf,.docx,.doc,.txt" onChange={handleDocUpload} className="hidden" />
+          </label>
+
+          {docResult && (
+            <div className={`p-4 rounded-xl border text-xs space-y-2 ${docResult.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-red-800'}`}>
+              <div className="font-bold">{docResult.msg}</div>
+              {docResult.items && docResult.items.length > 0 && (
+                <div className="max-h-72 overflow-y-auto space-y-1.5 pt-2 border-t border-emerald-200">
+                  {docResult.items.map((it: any) => (
+                    <div key={it.questionId} className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 px-3 py-2 rounded-lg border border-emerald-100">
+                      <span className="truncate max-w-lg font-medium">{it.question}</span>
+                      <span className="font-mono font-bold text-emerald-700">
+                        Ans: {Array.isArray(it.correctAnswer) ? it.correctAnswer.join('|') : String(it.correctAnswer || 'PENDING')} · {it.validationStatus}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : tab === 'SINGLE' ? (
         <form onSubmit={handleSaveSingle} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-5 max-w-4xl">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div>

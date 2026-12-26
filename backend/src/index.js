@@ -20,7 +20,7 @@ await initDatabase(buildSeedData);
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 const DEMO_USER_ID = 'USR_STUDENT_01';
 
@@ -1016,6 +1016,50 @@ app.post('/api/admin/import-csv', async (req, res) => {
   }
   saveDb();
   res.status(201).json({ importedCount: imported.length, autoSolvedCount, imported });
+});
+
+app.post('/api/admin/import-doc', async (req, res) => {
+  const db = getDb();
+  const { filename, contentBase64, paper = 'DA', examYear = 2027, subject = 'Uploaded Document', autoSolve = true, saveToDb = true } = req.body || {};
+  if (!filename || !contentBase64) {
+    return res.status(400).json({ error: 'filename and contentBase64 are required' });
+  }
+  try {
+    const resp = await fetch(`${AI_SERVICE_URL}/parse-doc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename, contentBase64, paper, examYear, subject, autoSolve }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      return res.status(resp.status).json({ error: data.error || 'Document parsing failed' });
+    }
+
+    const saved = [];
+    if (saveToDb && Array.isArray(data.questions)) {
+      for (const q of data.questions) {
+        const doc = {
+          ...q,
+          questionId: `${q.paper || 'DA'}_DOC_${uuidv4().slice(0, 6).toUpperCase()}`,
+          negativeMarks: q.questionType === 'MCQ' ? Number(((Number(q.marks) || 2) / 3).toFixed(2)) : 0,
+          natTolerance: q.questionType === 'NAT' ? 0.02 : null,
+        };
+        db.questions.unshift(doc);
+        saved.push(doc);
+      }
+      if (saved.length > 0) saveDb();
+    }
+
+    return res.status(201).json({
+      filename: data.filename,
+      textLength: data.textLength,
+      extractedCount: data.extractedCount,
+      autoSolvedCount: data.autoSolvedCount,
+      imported: saved.length > 0 ? saved : data.questions,
+    });
+  } catch (err) {
+    return res.status(503).json({ error: `Document parser service unavailable: ${err.message}` });
+  }
 });
 
 app.patch('/api/admin/exams/:code', (req, res) => {

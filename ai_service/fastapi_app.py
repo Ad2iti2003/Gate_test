@@ -6,6 +6,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from core.doc_parser import parse_document_file
 from core.generator import generate_questions
 from core.schemas import ExplainRequest, GenerateRequest, VerifyRequest
 from core.similarity import check_similarity
@@ -48,6 +49,18 @@ def api_solve(payload: dict):
         options=payload.get("options", []),
         question_type=str(payload.get("questionType", "NAT")),
         subject=str(payload.get("subject", "")),
+    )
+
+
+@app.post("/parse-doc")
+def api_parse_doc(payload: dict):
+    return parse_document_file(
+        filename=str(payload.get("filename", "upload.pdf")),
+        content_base64=str(payload.get("contentBase64", "")),
+        paper=str(payload.get("paper", "DA")),
+        exam_year=int(payload.get("examYear", 2027)),
+        subject=str(payload.get("subject", "Uploaded Document")),
+        auto_solve=bool(payload.get("autoSolve", True)),
     )
 
 
