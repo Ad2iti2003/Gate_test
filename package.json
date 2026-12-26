@@ -1,0 +1,14 @@
+{
+  "name": "gatepulse-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GATE 2027 Preparation Platform — PYQ Bank, AI Question Generator (SymPy Verified), 70:30 Mock Engine & TCS iON-style CBT Interface",
+  "scripts": {
+    "dev:backend": "node backend/src/index.js",
+    "dev:ai": "python ai_service/server.py",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "seed": "node backend/src/db/seed.js",
+    "test:ai": "python ai_service/test_ai.py"
+  }
+}
