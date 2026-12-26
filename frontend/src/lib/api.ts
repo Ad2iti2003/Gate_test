@@ -32,8 +32,16 @@ export const api = {
   getDashboard: () => request<any>('/dashboard'),
   getMe: () => request<any>('/auth/me'),
   updateMe: (data: any) => request<any>('/auth/me', { method: 'PATCH', body: JSON.stringify(data) }),
-  login: (email: string, password: string) =>
-    request<any>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  login: (identifier: string, password: string) =>
+    request<any>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier, email: identifier, password }) }),
+  register: (payload: { name: string; email: string; password: string; targetPaper: 'DA' | 'CS'; city?: string }) =>
+    request<any>('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  logout: () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('gp_token');
+      localStorage.removeItem('gp_user');
+    }
+  },
 
   getExams: () => request<any>('/exams'),
   getSyllabus: (params?: { paper?: string; version?: string }) => {
@@ -91,12 +99,14 @@ export const api = {
     request<any>('/ai/generate', { method: 'POST', body: JSON.stringify(payload) }),
   aiVerify: (payload: any) =>
     request<any>('/ai/verify', { method: 'POST', body: JSON.stringify(payload) }),
+  aiSolve: (payload: any) =>
+    request<any>('/ai/solve', { method: 'POST', body: JSON.stringify(payload) }),
   aiExplain: (payload: any) =>
     request<any>('/ai/explain', { method: 'POST', body: JSON.stringify(payload) }),
 
   getAdminOverview: () => request<any>('/admin/overview'),
-  importCsv: (rows: any[]) =>
-    request<any>('/admin/import-csv', { method: 'POST', body: JSON.stringify({ rows }) }),
+  importCsv: (rows: any[], autoSolveMissing = true) =>
+    request<any>('/admin/import-csv', { method: 'POST', body: JSON.stringify({ rows, autoSolveMissing }) }),
   updateExamConfig: (code: string, patch: any) =>
     request<any>(`/admin/exams/${code}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 };

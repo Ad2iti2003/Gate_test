@@ -122,6 +122,8 @@ export interface AttemptDoc {
   title: string;
   paper: string;
   mode: ExamMode;
+  testCategory?: string;
+  blueprintType?: string;
   syllabusVersion: string;
   status: 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED';
   startedAt: string;
@@ -140,6 +142,7 @@ export interface ResultDoc {
   title: string;
   paper: string;
   mode: string;
+  testCategory?: string;
   syllabusVersion: string;
   submittedAt: string;
   score: number;

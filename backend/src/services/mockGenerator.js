@@ -73,14 +73,34 @@ export function generateMockTest(db, config) {
     const pyqPool = shuffle(pool.filter((q) => q.source === 'PYQ'));
     const aiPool = shuffle(pool.filter((q) => q.source === 'AI_GENERATED'));
 
-    // Keep General Aptitude at the front if included
-    const desiredPyq = Math.round(targetCount * Number(pyqRatio));
-    const desiredAi = Math.max(0, targetCount - desiredPyq);
+    // Exact official 65-question / 100-mark structure when requesting a full-length mock!
+    if (targetCount === 65 && (!subjects || subjects.length === 0)) {
+      const pickWithRatio = (list, count) => {
+        const pList = shuffle(list.filter((q) => q.source === 'PYQ'));
+        const aList = shuffle(list.filter((q) => q.source === 'AI_GENERATED'));
+        const wantPyq = Math.round(count * Number(pyqRatio));
+        const wantAi = count - wantPyq;
+        let out = [...pList.slice(0, wantPyq), ...aList.slice(0, wantAi)];
+        const used = new Set(out.map((q) => q.questionId));
+        if (out.length < count) {
+          out = [...out, ...shuffle(list.filter((q) => !used.has(q.questionId))).slice(0, count - out.length)];
+        }
+        return out;
+      };
+      const ga1 = pickWithRatio(pool.filter((q) => q.section === 'GA' && q.marks === 1), 5);
+      const ga2 = pickWithRatio(pool.filter((q) => q.section === 'GA' && q.marks === 2), 5);
+      const c1 = pickWithRatio(pool.filter((q) => q.section !== 'GA' && q.marks === 1), 25);
+      const c2 = pickWithRatio(pool.filter((q) => q.section !== 'GA' && q.marks === 2), 30);
+      selected = [...ga1, ...ga2, ...c1, ...c2];
+    } else {
+      const desiredPyq = Math.round(targetCount * Number(pyqRatio));
+      const desiredAi = Math.max(0, targetCount - desiredPyq);
 
-    selected = [
-      ...pyqPool.slice(0, desiredPyq),
-      ...aiPool.slice(0, desiredAi),
-    ];
+      selected = [
+        ...pyqPool.slice(0, desiredPyq),
+        ...aiPool.slice(0, desiredAi),
+      ];
+    }
 
     // Fill shortfall if one bucket ran low while keeping exact pool purity (still GATE paper only!)
     const usedIds = new Set(selected.map((q) => q.questionId));

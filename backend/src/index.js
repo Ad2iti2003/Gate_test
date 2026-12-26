@@ -1,7 +1,8 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import { dbFileExists, getDb, loadDb, saveDb } from './db/store.js';
-import { runSeed } from './db/seed.js';
+import { getDb, getStorageStatus, initDatabase, saveDb } from './db/store.js';
+import { buildSeedData } from './db/seed.js';
 import { cache } from './db/redisAdapter.js';
 import { generateMockTest } from './services/mockGenerator.js';
 import { evaluateAttempt, isResponseAttempted } from './services/evaluator.js';
@@ -14,13 +15,8 @@ const PORT = Number(process.env.PORT || 4000);
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const JWT_SECRET = process.env.JWT_SECRET || 'gatepulse-dev-secret-2027';
 
-// Load or auto-seed persistent DB on boot
-if (!dbFileExists()) {
-  runSeed();
-} else {
-  loadDb();
-  if (getDb().questions.length === 0) runSeed();
-}
+// Initialize MongoDB (migrates existing local JSON data automatically on first run!)
+await initDatabase(buildSeedData);
 
 const app = express();
 app.use(cors());
@@ -49,6 +45,7 @@ app.get('/api/health', (_req, res) => {
     service: 'GATEPulse Express API',
     defaultSyllabusVersion: 'GATE_2027',
     cacheMode: cache.mode,
+    storage: getStorageStatus(),
     counts: {
       questions: db.questions.length,
       approvedQuestions: db.questions.filter((q) => q.validationStatus === 'APPROVED').length,
@@ -60,15 +57,81 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// ===== AUTH =====
+// ===== AUTH (REGISTER / LOGIN BY EMAIL OR LOGIN ID / ME) =====
+function generateLoginId(db) {
+  const existing = db.users.filter((u) => u.role === 'STUDENT').length;
+  let num = existing + 1;
+  let candidate = `GP-2027-${String(num).padStart(4, '0')}`;
+  while (db.users.some((u) => u.loginId === candidate)) {
+    num += 1;
+    candidate = `GP-2027-${String(num).padStart(4, '0')}`;
+  }
+  return candidate;
+}
+
+app.post('/api/auth/register', (req, res) => {
+  const db = getDb();
+  const { name, email, password, targetPaper = 'DA', city = 'India' } = req.body || {};
+  if (!name || !email || !password) {
+    return res.status(400).json({ error: 'Name, email, and password are required.' });
+  }
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+    return res.status(409).json({ error: 'An account with this email already exists. Please log in instead.' });
+  }
+  if (String(password).length < 4) {
+    return res.status(400).json({ error: 'Password must be at least 4 characters.' });
+  }
+
+  const initials = String(name)
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+
+  const loginId = generateLoginId(db);
+  const user = {
+    userId: `USR_${uuidv4().slice(0, 8).toUpperCase()}`,
+    loginId,
+    name: String(name).trim(),
+    email: cleanEmail,
+    passwordHash: bcrypt.hashSync(String(password), 8),
+    role: 'STUDENT',
+    targetPaper: targetPaper === 'CS' ? 'CS' : 'DA',
+    syllabusVersion: 'GATE_2027',
+    dailyGoal: 15,
+    weeklyGoal: 80,
+    streakDays: 0,
+    longestStreak: 0,
+    avatarInitials: initials || 'ST',
+    city: String(city || 'India').trim(),
+    createdAt: new Date().toISOString(),
+  };
+
+  db.users.push(user);
+  saveDb();
+
+  const token = jwt.sign({ userId: user.userId, role: user.role, loginId: user.loginId }, JWT_SECRET, { expiresIn: '7d' });
+  const { passwordHash, ...safeUser } = user;
+  res.status(201).json({ token, user: safeUser });
+});
+
 app.post('/api/auth/login', (req, res) => {
   const db = getDb();
-  const { email, password } = req.body || {};
-  const user = db.users.find((u) => u.email.toLowerCase() === String(email || '').toLowerCase());
-  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+  const { email, identifier, password } = req.body || {};
+  const idInput = String(identifier || email || '').trim().toLowerCase();
+  const user = db.users.find(
+    (u) =>
+      u.email.toLowerCase() === idInput ||
+      String(u.loginId || '').toLowerCase() === idInput ||
+      u.userId.toLowerCase() === idInput
+  );
+  if (!user) return res.status(401).json({ error: 'Account not found. Check your Email or Login ID.' });
   const ok = bcrypt.compareSync(String(password || ''), user.passwordHash);
-  if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
-  const token = jwt.sign({ userId: user.userId, role: user.role }, JWT_SECRET, { expiresIn: '7d' });
+  if (!ok) return res.status(401).json({ error: 'Incorrect password.' });
+  const token = jwt.sign({ userId: user.userId, role: user.role, loginId: user.loginId }, JWT_SECRET, { expiresIn: '7d' });
   const { passwordHash, ...safeUser } = user;
   res.json({ token, user: safeUser });
 });
@@ -87,6 +150,15 @@ app.patch('/api/auth/me', (req, res) => {
   const allowed = ['name', 'targetPaper', 'syllabusVersion', 'dailyGoal', 'weeklyGoal', 'city'];
   for (const k of allowed) {
     if (req.body[k] !== undefined) user[k] = req.body[k];
+  }
+  if (req.body.name) {
+    user.avatarInitials = String(req.body.name)
+      .trim()
+      .split(/\s+/)
+      .map((p) => p[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2);
   }
   saveDb();
   const { passwordHash, ...safeUser } = user;
@@ -142,23 +214,23 @@ app.get('/api/dashboard', (req, res) => {
   const bestSubject = [...subjectPerformance].sort((a, b) => b.percentage - a.percentage)[0] || null;
   const lastResult = results.length ? results[results.length - 1] : null;
 
-  const trend = [
-    { date: 'Dec 04', score: 42 },
-    { date: 'Dec 08', score: 49 },
-    { date: 'Dec 12', score: 54 },
-    ...results.map((r, i) => ({
-      date: new Date(r.submittedAt).toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) || `Test ${i + 1}`,
-      score: r.percentage,
-      title: r.title,
-    })),
-  ];
+  const trend = results.map((r, i) => ({
+    date: new Date(r.submittedAt).toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) || `Test ${i + 1}`,
+    score: r.percentage,
+    title: r.title,
+  }));
 
-  // Calculate rank snapshot
-  const peerScores = db.users
-    .filter((u) => u.role === 'STUDENT' && u.userId !== user.userId)
-    .map((u) => u.avgScore || 65);
-  const allScores = [...peerScores, avgScore].sort((a, b) => b - a);
-  const estimatedRank = allScores.indexOf(avgScore) + 1;
+  // Calculate rank snapshot strictly from REAL registered students & REAL test scores!
+  const realStudents = db.users.filter((u) => u.role === 'STUDENT');
+  const studentAvgs = realStudents.map((u) => {
+    const uRes = db.results.filter((r) => r.userId === u.userId);
+    const avg = uRes.length ? Number((uRes.reduce((s, r) => s + r.percentage, 0) / uRes.length).toFixed(1)) : 0;
+    return { userId: u.userId, avg, count: uRes.length };
+  });
+  const sortedStudents = [...studentAvgs].sort((a, b) => b.avg - a.avg || b.count - a.count);
+  const rankIdx = sortedStudents.findIndex((s) => s.userId === user.userId);
+  const estimatedRank = rankIdx >= 0 ? rankIdx + 1 : 1;
+  const totalStudents = realStudents.length;
 
   const { passwordHash, ...safeUser } = user;
   res.json({
@@ -174,8 +246,8 @@ app.get('/api/dashboard', (req, res) => {
         ? Math.round((results.length / (results.length + pendingAttempts.length)) * 100)
         : 0,
       estimatedRank,
-      totalStudents: allScores.length,
-      readinessScore: lastResult?.aiReport?.readinessScore ?? 62,
+      totalStudents,
+      readinessScore: lastResult?.aiReport?.readinessScore ?? 0,
       pendingQuestionsForAdmin: db.questions.filter((q) => q.validationStatus === 'PENDING').length,
       approvedQuestions: db.questions.filter((q) => q.validationStatus === 'APPROVED').length,
     },
@@ -395,6 +467,19 @@ app.post('/api/attempts/start', async (req, res) => {
     title: testDoc?.title || title || 'Custom Practice Test',
     paper: testDoc?.paper || paper || 'DA',
     mode: testDoc?.mode || mode || 'GATE',
+    blueprintType: testDoc?.blueprintType || 'CUSTOM',
+    testCategory:
+      testDoc?.isOfficialPyq
+        ? 'OFFICIAL PYQ PAPER'
+        : testDoc?.isSectionalTest
+        ? 'SECTIONAL TEST'
+        : testDoc?.isChapterTest
+        ? 'CHAPTER TEST'
+        : testDoc?.blueprintType === 'FULL_70_30'
+        ? 'FULL LENGTH MOCK'
+        : testDoc?.mode && testDoc.mode !== 'GATE'
+        ? `${testDoc.mode} TEST`
+        : 'CUSTOM PRACTICE',
     syllabusVersion: testDoc?.syllabusVersion || 'GATE_2027',
     userId,
     status: 'IN_PROGRESS',
@@ -415,8 +500,13 @@ app.post('/api/attempts/start', async (req, res) => {
 
 app.get('/api/attempts/:attemptId', (req, res) => {
   const db = getDb();
+  const activeUserId = getActiveUserId(req);
+  const activeUser = db.users.find((u) => u.userId === activeUserId);
   const attempt = db.testAttempts.find((a) => a.attemptId === req.params.attemptId);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found' });
+  if (attempt.userId !== activeUserId && activeUser?.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Access denied: this attempt belongs to a different student account.' });
+  }
 
   const qById = new Map(db.questions.map((q) => [q.questionId, q]));
   const questions = (attempt.questionIds || [])
@@ -500,6 +590,7 @@ app.post('/api/attempts/:attemptId/submit', async (req, res) => {
       title: attempt.title,
       paper: attempt.paper,
       mode: attempt.mode,
+      testCategory: attempt.testCategory || 'MOCK TEST',
       syllabusVersion: attempt.syllabusVersion,
       userId: attempt.userId,
       submittedAt: attempt.submittedAt,
@@ -527,8 +618,13 @@ app.get('/api/results', (req, res) => {
 
 app.get('/api/results/:attemptId', (req, res) => {
   const db = getDb();
+  const activeUserId = getActiveUserId(req);
+  const activeUser = db.users.find((u) => u.userId === activeUserId);
   const result = db.results.find((r) => r.attemptId === req.params.attemptId);
   if (!result) return res.status(404).json({ error: 'Result not found' });
+  if (result.userId !== activeUserId && activeUser?.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Access denied: this result belongs to a different student account.' });
+  }
   const qById = new Map(db.questions.map((q) => [q.questionId, q]));
   const detailedQuestions = (result.questionResults || []).map((qr) => ({
     ...qr,
@@ -537,39 +633,45 @@ app.get('/api/results/:attemptId', (req, res) => {
   res.json({ result, detailedQuestions });
 });
 
-// ===== LEADERBOARD =====
+// ===== LEADERBOARD (STRICTLY REAL REGISTERED STUDENTS & REAL SCORES) =====
 app.get('/api/leaderboard', (req, res) => {
   const db = getDb();
   const userId = getActiveUserId(req);
   const { paper } = req.query;
 
-  const userResults = db.results.filter((r) => r.userId === userId);
-  const activeUser = db.users.find((u) => u.userId === userId) || db.users[0];
-  const myAvg = userResults.length
-    ? Number((userResults.reduce((s, r) => s + r.percentage, 0) / userResults.length).toFixed(1))
-    : 0;
-
   const entries = db.users
     .filter((u) => u.role === 'STUDENT')
-    .map((u) => ({
-      userId: u.userId,
-      name: u.name,
-      city: u.city || 'India',
-      targetPaper: u.targetPaper || 'DA',
-      streakDays: u.streakDays || 0,
-      testsCompleted: u.userId === activeUser.userId ? userResults.length : u.testsCompleted || 6,
-      avgScore: u.userId === activeUser.userId ? myAvg : u.avgScore || 65,
-      isCurrentUser: u.userId === activeUser.userId,
-    }))
+    .map((u) => {
+      const uResults = db.results.filter((r) => r.userId === u.userId);
+      const avg = uResults.length
+        ? Number((uResults.reduce((s, r) => s + r.percentage, 0) / uResults.length).toFixed(1))
+        : 0;
+      return {
+        userId: u.userId,
+        loginId: u.loginId || u.userId,
+        name: u.name,
+        city: u.city || 'India',
+        targetPaper: u.targetPaper || 'DA',
+        streakDays: u.streakDays || 0,
+        testsCompleted: uResults.length,
+        avgScore: avg,
+        isCurrentUser: u.userId === userId,
+      };
+    })
     .filter((e) => !paper || paper === 'ALL' || e.targetPaper === paper)
-    .sort((a, b) => b.avgScore - a.avgScore)
+    .sort((a, b) => b.avgScore - a.avgScore || b.testsCompleted - a.testsCompleted)
     .map((e, idx, arr) => ({
       ...e,
       rank: idx + 1,
-      percentile: Number((((arr.length - idx) / arr.length) * 100).toFixed(1)),
+      percentile:
+        arr.length <= 1
+          ? e.testsCompleted > 0
+            ? 100.0
+            : 0.0
+          : Number((((arr.length - idx) / arr.length) * 100).toFixed(1)),
     }));
 
-  res.json({ leaderboard: entries });
+  res.json({ leaderboard: entries, totalRegisteredStudents: entries.length });
 });
 
 // ===== BOOKMARKS & REVISION =====
@@ -773,6 +875,26 @@ app.post('/api/ai/verify', async (req, res) => {
   }
 });
 
+app.post('/api/ai/solve', async (req, res) => {
+  try {
+    const resp = await fetch(`${AI_SERVICE_URL}/solve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req.body),
+    });
+    const data = await resp.json();
+    return res.json(data);
+  } catch {
+    return res.status(503).json({
+      solved: false,
+      engine: 'offline',
+      confidence: 'LOW',
+      needsHumanReview: true,
+      notes: 'Python AI & SymPy solver service is offline on port 8000.',
+    });
+  }
+});
+
 app.post('/api/ai/explain', async (req, res) => {
   try {
     const resp = await fetch(`${AI_SERVICE_URL}/explain`, {
@@ -810,44 +932,90 @@ app.get('/api/admin/overview', (_req, res) => {
   });
 });
 
-app.post('/api/admin/import-csv', (req, res) => {
+app.post('/api/admin/import-csv', async (req, res) => {
   const db = getDb();
-  const { rows } = req.body || {};
+  const { rows, autoSolveMissing = true } = req.body || {};
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ error: 'rows array required' });
   }
   const imported = [];
+  let autoSolvedCount = 0;
+
   for (const r of rows) {
+    const opts = r.options
+      ? Array.isArray(r.options)
+        ? r.options.map((x) => String(x).trim()).filter(Boolean)
+        : String(r.options).split('|').map((x) => x.trim()).filter(Boolean)
+      : [];
+    let correctAnswer = r.correctAnswer !== undefined && r.correctAnswer !== null ? String(r.correctAnswer).trim() : '';
+    let solution = r.solution ? String(r.solution).trim() : '';
+    let solverMeta = null;
+
+    // If user left the answer blank, ask the Python SymPy AI Auto-Solver!
+    if (autoSolveMissing && !correctAnswer && r.question) {
+      try {
+        const sResp = await fetch(`${AI_SERVICE_URL}/solve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: r.question,
+            options: opts,
+            questionType: r.questionType || (opts.length ? 'MCQ' : 'NAT'),
+            subject: r.subject || '',
+          }),
+        });
+        if (sResp.ok) {
+          const solved = await sResp.json();
+          if (solved.solved) {
+            correctAnswer = solved.correctAnswer;
+            if (!solution) solution = solved.solution;
+            solverMeta = {
+              verified: solved.confidence === 'HIGH',
+              engine: solved.engine,
+              computedAnswer: solved.correctAnswer,
+              notes: solved.notes,
+            };
+            autoSolvedCount += 1;
+          }
+        }
+      } catch {
+        // leave blank & mark PENDING for review
+      }
+    }
+
+    const qType = r.questionType || (opts.length > 0 ? 'MCQ' : 'NAT');
+    const needsReview = !String(correctAnswer).trim() || (solverMeta && !solverMeta.verified);
     const doc = {
       questionId: r.questionId || `${r.paper || 'DA'}_IMP_${uuidv4().slice(0, 6).toUpperCase()}`,
       paper: r.paper || 'DA',
       examYear: Number(r.examYear) || 2027,
       subject: r.subject || 'General Aptitude',
-      topic: r.topic || 'General',
-      subtopic: r.subtopic || r.topic || 'General',
-      concept: r.concept || r.topic || 'General',
+      topic: r.topic || 'User Uploaded',
+      subtopic: r.subtopic || r.topic || 'User Uploaded',
+      concept: r.concept || r.topic || 'User Uploaded',
       section: r.subject === 'General Aptitude' ? 'GA' : 'CORE',
-      questionType: r.questionType || 'MCQ',
+      questionType: qType,
       marks: Number(r.marks) || 1,
-      negativeMarks: r.questionType === 'MCQ' ? Number(((Number(r.marks) || 1) / 3).toFixed(2)) : 0,
+      negativeMarks: qType === 'MCQ' ? Number(((Number(r.marks) || 1) / 3).toFixed(2)) : 0,
       source: r.source || 'PYQ',
       examMode: r.examMode || 'GATE',
       difficulty: r.difficulty || 'Medium',
       cognitiveSkill: 'Application',
       question: r.question || '',
-      options: r.options ? (Array.isArray(r.options) ? r.options : String(r.options).split('|')) : [],
-      correctAnswer: r.correctAnswer || '',
-      natTolerance: r.questionType === 'NAT' ? 0.02 : null,
-      solution: r.solution || 'Solution pending SME enrichment.',
+      options: opts,
+      correctAnswer,
+      natTolerance: qType === 'NAT' ? 0.02 : null,
+      solution: solution || 'Solution pending review.',
       syllabusVersion: r.syllabusVersion || 'GATE_2027',
-      validationStatus: r.source === 'AI_GENERATED' ? 'PENDING' : 'APPROVED',
-      attribution: r.attribution || 'CSV Bulk Import',
+      validationStatus: needsReview ? 'PENDING' : r.source === 'AI_GENERATED' ? 'PENDING' : 'APPROVED',
+      attribution: r.attribution || (solverMeta ? `User Uploaded (AI Solved: ${solverMeta.engine})` : 'User Uploaded / CSV Import'),
+      verification: solverMeta,
     };
     db.questions.unshift(doc);
     imported.push(doc);
   }
   saveDb();
-  res.status(201).json({ importedCount: imported.length, imported });
+  res.status(201).json({ importedCount: imported.length, autoSolvedCount, imported });
 });
 
 app.patch('/api/admin/exams/:code', (req, res) => {

@@ -21,6 +21,9 @@ env/
 .env
 .env.local
 .env*.local
+backend/.env
+!.env.example
+!backend/.env.example
 
 # Logs & OS files
 *.log

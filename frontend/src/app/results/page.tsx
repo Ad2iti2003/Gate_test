@@ -53,6 +53,18 @@ export default function ResultsListPage() {
           <div key={r.resultId} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold mb-1.5">
+                <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 uppercase tracking-wide">
+                  {r.testCategory ||
+                    (r.testId?.startsWith('PYQ_')
+                      ? 'OFFICIAL PYQ PAPER'
+                      : r.testId?.startsWith('SEC_')
+                      ? 'SECTIONAL TEST'
+                      : r.testId?.startsWith('CH_')
+                      ? 'CHAPTER TEST'
+                      : r.testId?.includes('FULL')
+                      ? 'FULL LENGTH MOCK'
+                      : 'TOPIC DRILL')}
+                </span>
                 <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-700">{r.paper}</span>
                 <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{r.mode}</span>
                 <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{r.syllabusVersion}</span>

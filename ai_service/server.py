@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from core.generator import generate_questions
 from core.schemas import ExplainRequest, GenerateRequest, VerifyRequest
 from core.similarity import check_similarity
+from core.solver import solve_question
 from core.sympy_verifier import verify_expression
 
 PORT = int(os.getenv("AI_SERVICE_PORT", "8000"))
@@ -60,6 +61,16 @@ class AIServiceHandler(BaseHTTPRequestHandler):
                 req = VerifyRequest(**data)
                 res = verify_expression(req.expression, req.expected, req.tolerance)
                 self._send_json(200, res.model_dump())
+                return
+
+            if self.path == "/solve":
+                res = solve_question(
+                    question=str(data.get("question", "")),
+                    options=data.get("options", []),
+                    question_type=str(data.get("questionType", "NAT")),
+                    subject=str(data.get("subject", "")),
+                )
+                self._send_json(200, res)
                 return
 
             if self.path == "/similarity":

@@ -23,7 +23,7 @@ export default function CustomTestPage() {
   const [syllabusVersion, setSyllabusVersion] = useState('GATE_2027');
   const [mode, setMode] = useState<'GATE' | 'ISRO' | 'PSU' | 'RAILWAY' | 'COMBINED'>('GATE');
   const [blueprintType, setBlueprintType] = useState<'FULL_70_30' | 'SUBJECT' | 'ADAPTIVE'>('FULL_70_30');
-  const [totalQuestions, setTotalQuestions] = useState(12);
+  const [totalQuestions, setTotalQuestions] = useState(65);
   const [pyqRatio, setPyqRatio] = useState(70);
   const [durationMinutes, setDurationMinutes] = useState(180);
   const [difficulty, setDifficulty] = useState('ALL');

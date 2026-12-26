@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { api } from '@/lib/api';
 import {
   Home,
   BookOpen,
@@ -15,6 +16,9 @@ import {
   Layers,
   ShieldCheck,
   Settings,
+  Upload,
+  LogOut,
+  UserPlus,
   Bell,
   Moon,
   Sun,
@@ -30,6 +34,7 @@ const NAV_ITEMS = [
   { href: '/custom-test', label: '70:30 Test Builder', icon: PlusSquare },
   { href: '/pyq', label: 'PYQ Database', icon: BookOpen },
   { href: '/ai-generator', label: 'AI Question Lab', icon: Sparkles },
+  { href: '/upload', label: 'Upload Questions', icon: Upload },
   { href: '/syllabus', label: 'Syllabus (2027/26)', icon: Layers },
   { href: '/results', label: 'Test Results', icon: BarChart3 },
   { href: '/leaderboard', label: 'AIR Leaderboard', icon: Trophy },
@@ -48,8 +53,11 @@ export default function AppShell({
   pendingCount?: number;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [dark, setDark] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [activeUser, setActiveUser] = useState<{ name: string; avatarInitials?: string; loginId?: string; role?: string } | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem('gp_theme');
@@ -57,7 +65,21 @@ export default function AppShell({
       document.documentElement.classList.add('dark');
       setDark(true);
     }
-  }, []);
+    api.getMe()
+      .then((res) => {
+        if (res.user) {
+          setActiveUser(res.user);
+          localStorage.setItem('gp_user', JSON.stringify(res.user));
+        }
+      })
+      .catch(() => {});
+  }, [pathname]);
+
+  const handleLogout = () => {
+    api.logout();
+    setUserMenuOpen(false);
+    router.push('/login');
+  };
 
   const toggleTheme = () => {
     const next = !dark;
@@ -196,17 +218,56 @@ export default function AppShell({
                 </span>
               )}
             </Link>
-            <Link
-              href="/settings"
-              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 transition"
-            >
-              <div className="w-7 h-7 rounded-full bg-blue-900 text-white text-xs font-bold flex items-center justify-center">
-                AS
-              </div>
-              <span className="hidden sm:inline text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Aditi Sharma
-              </span>
-            </Link>
+            <div className="relative">
+              <button
+                onClick={() => setUserMenuOpen((v) => !v)}
+                className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 transition"
+              >
+                <div className="w-7 h-7 rounded-full bg-blue-900 text-white text-xs font-bold flex items-center justify-center">
+                  {activeUser?.avatarInitials ||
+                    (activeUser?.name
+                      ? activeUser.name.split(/\s+/).map((p) => p[0]).join('').toUpperCase().slice(0, 2)
+                      : 'AS')}
+                </div>
+                <div className="hidden sm:flex flex-col text-left leading-tight">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {activeUser?.name || 'Student'}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {activeUser?.loginId || 'GP-2027-0001'}
+                  </span>
+                </div>
+              </button>
+
+              {userMenuOpen && (
+                <div className="absolute right-0 mt-2 w-56 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-50 text-xs">
+                  <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="font-bold text-slate-900 dark:text-white">{activeUser?.name}</div>
+                    <div className="font-mono text-[10px] text-blue-600">{activeUser?.loginId}</div>
+                  </div>
+                  <Link
+                    href="/settings"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex items-center gap-2 px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  >
+                    <Settings className="w-3.5 h-3.5" /> Account Settings
+                  </Link>
+                  <Link
+                    href="/login"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex items-center gap-2 px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-blue-600 font-semibold"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" /> Register / Switch Student
+                  </Link>
+                  <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center gap-2 px-3.5 py-2 hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 font-semibold text-left"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

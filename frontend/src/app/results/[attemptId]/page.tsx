@@ -67,8 +67,20 @@ export default function ResultDetailPage() {
       <div className="rounded-2xl bg-gradient-to-r from-blue-700 to-indigo-800 text-white p-6 mb-6 shadow-md">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold text-blue-200 uppercase tracking-wide">
-              {result.paper} · {result.mode} · {result.syllabusVersion}
+            <div className="text-xs font-semibold text-blue-200 uppercase tracking-wide flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-orange-500 text-white text-[10px] font-extrabold">
+                {result.testCategory ||
+                  (result.testId?.startsWith('PYQ_')
+                    ? 'OFFICIAL PYQ PAPER'
+                    : result.testId?.startsWith('SEC_')
+                    ? 'SECTIONAL TEST'
+                    : result.testId?.startsWith('CH_')
+                    ? 'CHAPTER TEST'
+                    : result.testId?.includes('FULL')
+                    ? 'FULL LENGTH MOCK'
+                    : 'MOCK TEST')}
+              </span>
+              <span>{result.paper} · {result.mode} · {result.syllabusVersion}</span>
             </div>
             <h1 className="text-2xl font-extrabold mt-1">{result.title}</h1>
             <div className="text-xs text-blue-100 mt-1">

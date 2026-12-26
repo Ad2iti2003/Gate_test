@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from core.generator import generate_questions
 from core.schemas import ExplainRequest, GenerateRequest, VerifyRequest
 from core.similarity import check_similarity
+from core.solver import solve_question
 from core.sympy_verifier import verify_expression
 
 app = FastAPI(title="GATEPulse AI & SymPy Verification Service", version="1.0.0")
@@ -38,6 +39,16 @@ def api_generate(req: GenerateRequest):
 @app.post("/verify")
 def api_verify(req: VerifyRequest):
     return verify_expression(req.expression, req.expected, req.tolerance).model_dump()
+
+
+@app.post("/solve")
+def api_solve(payload: dict):
+    return solve_question(
+        question=str(payload.get("question", "")),
+        options=payload.get("options", []),
+        question_type=str(payload.get("questionType", "NAT")),
+        subject=str(payload.get("subject", "")),
+    )
 
 
 @app.post("/similarity")

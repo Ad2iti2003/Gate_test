@@ -44,8 +44,15 @@ export default function ExamCbtPage() {
   const [submitting, setSubmitting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeSection, setActiveSection] = useState<'ALL' | 'GA' | 'CORE'>('ALL');
+  const [candidateName, setCandidateName] = useState('Student');
   const qStartRef = useRef<number>(Date.now());
   const submittedRef = useRef(false);
+
+  useEffect(() => {
+    api.getMe().then((res) => {
+      if (res.user?.name) setCandidateName(res.user.name);
+    }).catch(() => {});
+  }, []);
 
   // Load attempt
   useEffect(() => {
@@ -346,10 +353,24 @@ export default function ExamCbtPage() {
         </div>
       </header>
 
-      {/* Dark Sub-strip with Paper Name */}
-      <div className="bg-[#343a40] text-white text-xs px-4 py-1 flex items-center justify-between shrink-0">
-        <span className="font-semibold truncate">{attempt.title}</span>
-        <span className="inline-flex items-center gap-1 text-emerald-300 text-[11px]">
+      {/* Dark Sub-strip with Test Category Badge + Paper Name */}
+      <div className="bg-[#343a40] text-white text-xs px-4 py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="px-2 py-0.5 rounded bg-orange-500 text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+            {attempt.testCategory ||
+              (attempt.testId?.startsWith('PYQ_')
+                ? 'OFFICIAL PYQ PAPER'
+                : attempt.testId?.startsWith('SEC_')
+                ? 'SECTIONAL TEST'
+                : attempt.testId?.startsWith('CH_')
+                ? 'CHAPTER TEST'
+                : attempt.testId?.includes('FULL')
+                ? 'FULL LENGTH MOCK'
+                : `${attempt.mode} TEST`)}
+          </span>
+          <span className="font-semibold truncate">{attempt.title}</span>
+        </div>
+        <span className="inline-flex items-center gap-1 text-emerald-300 text-[11px] shrink-0">
           <CheckCircle2 className="w-3 h-3" /> {saveLabel}
         </span>
       </div>
@@ -570,7 +591,7 @@ export default function ExamCbtPage() {
               <User className="w-7 h-7" />
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-sm text-slate-900 truncate">Aditi Sharma</div>
+              <div className="font-bold text-sm text-slate-900 truncate">{candidateName}</div>
               <div className="text-[11px] text-slate-500">Paper: GATE {attempt.paper}</div>
             </div>
           </div>

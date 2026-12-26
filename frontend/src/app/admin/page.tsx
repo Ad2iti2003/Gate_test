@@ -1,15 +1,41 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import AppShell from '@/components/AppShell';
 import MathText from '@/components/MathText';
 import { api } from '@/lib/api';
-import { ShieldCheck, CheckCircle2, XCircle, Upload, Flag, FileText, Users, Layers } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, XCircle, Upload, Flag, FileText, Users, Layers, Sparkles } from 'lucide-react';
+
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
 
 export default function AdminPage() {
   const [overview, setOverview] = useState<any>(null);
+  const [autoSolve, setAutoSolve] = useState(true);
   const [csvText, setCsvText] = useState(
-    'DA,2027,Linear Algebra,Determinant,NAT,2,AI_GENERATED,"Find determinant of [[2,1],[3,4]]","",5,"det = 2*4 - 1*3 = 5"\nCS,2027,Operating Systems,Scheduling,MCQ,1,PYQ,"Which scheduler is non-preemptive?","FCFS|SRTF|RR|MLFQ",FCFS,"FCFS runs to completion."'
+    'DA,2027,Linear Algebra,Determinant,NAT,2,AI_GENERATED,"Find determinant of [[2,1],[3,4]]","","",""\nCS,2027,Operating Systems,Scheduling,MCQ,1,PYQ,"Which scheduler is non-preemptive?","FCFS|SRTF|RR|MLFQ","",""'
   );
   const [importMsg, setImportMsg] = useState('');
 
@@ -30,27 +56,26 @@ export default function AdminPage() {
 
   const handleCsvImport = async () => {
     try {
-      const lines = csvText.split('\n').map((l) => l.trim()).filter(Boolean);
+      const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       const rows = lines.map((line) => {
-        const parts = line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || [];
-        const clean = (s?: string) => (s || '').replace(/^"|"$/g, '').trim();
+        const parts = parseCsvLine(line);
         return {
-          paper: clean(parts[0]) || 'DA',
-          examYear: Number(clean(parts[1])) || 2027,
-          subject: clean(parts[2]) || 'General Aptitude',
-          topic: clean(parts[3]) || 'General',
-          questionType: clean(parts[4]) || 'MCQ',
-          marks: Number(clean(parts[5])) || 1,
-          source: clean(parts[6]) || 'PYQ',
-          question: clean(parts[7]),
-          options: clean(parts[8]) ? clean(parts[8]).split('|') : [],
-          correctAnswer: clean(parts[9]),
-          solution: clean(parts[10]),
+          paper: parts[0] || 'DA',
+          examYear: Number(parts[1]) || 2027,
+          subject: parts[2] || 'General Aptitude',
+          topic: parts[3] || 'General',
+          questionType: parts[4] || 'MCQ',
+          marks: Number(parts[5]) || 1,
+          source: parts[6] || 'PYQ',
+          question: parts[7] || line,
+          options: parts[8] ? parts[8].split('|').map((s) => s.trim()).filter(Boolean) : [],
+          correctAnswer: parts[9] || '',
+          solution: parts[10] || '',
           syllabusVersion: 'GATE_2027',
         };
       });
-      const res = await api.importCsv(rows);
-      setImportMsg(`Imported ${res.importedCount} question(s) successfully!`);
+      const res = await api.importCsv(rows, autoSolve);
+      setImportMsg(`Imported ${res.importedCount} question(s) — AI auto-solved ${res.autoSolvedCount} answer(s)!`);
       load();
     } catch (e: any) {
       setImportMsg(`Error: ${e.message}`);
@@ -156,9 +181,18 @@ export default function AdminPage() {
       {/* Bulk CSV Import + Open Reports */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-3">
-          <div className="font-bold text-sm flex items-center gap-2">
-            <Upload className="w-4 h-4 text-blue-600" /> Bulk CSV Question Importer
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-bold text-sm flex items-center gap-2">
+              <Upload className="w-4 h-4 text-blue-600" /> Bulk CSV Question Importer
+            </div>
+            <Link href="/upload" className="text-[11px] font-bold text-purple-600 hover:underline inline-flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" /> Full Upload + AI Solver →
+            </Link>
           </div>
+          <label className="flex items-center gap-2 text-[11px] font-semibold text-purple-700 dark:text-purple-300">
+            <input type="checkbox" checked={autoSolve} onChange={(e) => setAutoSolve(e.target.checked)} className="accent-purple-600" />
+            Auto-solve blank answers with Python SymPy &amp; AI
+          </label>
           <p className="text-[11px] text-slate-500">
             Format: <code>paper,year,subject,topic,type,marks,source,&quot;question&quot;,&quot;optA|optB|...&quot;,answer,&quot;solution&quot;</code>
           </p>

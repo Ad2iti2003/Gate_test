@@ -187,8 +187,8 @@ export default function DashboardPage() {
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Best Subject</div>
-            <div className="text-lg font-extrabold text-slate-900 dark:text-white truncate">{bestSubject?.subject || 'Linear Algebra'}</div>
-            <div className="text-xs text-amber-700 dark:text-amber-300 font-semibold">{bestSubject?.percentage ?? 0}% Score</div>
+            <div className="text-lg font-extrabold text-slate-900 dark:text-white truncate">{bestSubject?.subject || '—'}</div>
+            <div className="text-xs text-amber-700 dark:text-amber-300 font-semibold">{bestSubject ? `${bestSubject.percentage}% Score` : 'No attempts yet'}</div>
           </div>
         </div>
 
@@ -257,7 +257,11 @@ export default function DashboardPage() {
             <h2 className="font-bold text-slate-900 dark:text-white text-sm">Weak Subjects (Score &lt; 65%)</h2>
             <Link href="/custom-test" className="text-xs font-semibold text-blue-600 hover:underline">Drill now</Link>
           </div>
-          {weakSubjects.length === 0 ? (
+          {stats.completedTests === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500 font-medium">
+              Complete your first test to identify weak subjects.
+            </div>
+          ) : weakSubjects.length === 0 ? (
             <div className="py-8 text-center text-xs text-emerald-600 font-semibold">
               <CheckCircle2 className="w-7 h-7 mx-auto mb-1.5" />
               All attempted subjects are above 65%!
@@ -325,24 +329,31 @@ export default function DashboardPage() {
           </span>
         </div>
         <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={trend}>
-              <defs>
-                <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.28} />
-                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <Tooltip
-                contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                formatter={(val: any) => [`${val}%`, 'Score']}
-              />
-              <Area type="monotone" dataKey="score" stroke="#2563eb" strokeWidth={2.5} fill="url(#scoreGrad)" />
-            </AreaChart>
-          </ResponsiveContainer>
+          {trend.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 gap-2">
+              <TrendingUp className="w-7 h-7 text-slate-400" />
+              <span>No completed test scores yet — complete your first test to track your trend!</span>
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trend}>
+                <defs>
+                  <linearGradient id="scoreGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  formatter={(val: any) => [`${val}%`, 'Score']}
+                />
+                <Area type="monotone" dataKey="score" stroke="#2563eb" strokeWidth={2.5} fill="url(#scoreGrad)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 
@@ -380,19 +391,19 @@ export default function DashboardPage() {
             <div>
               <div className="flex justify-between font-semibold mb-1">
                 <span>Today&apos;s Goal</span>
-                <span>9 / {user.dailyGoal} Qs</span>
+                <span>{(lastResult?.attempted ?? 0)} / {user.dailyGoal} Qs</span>
               </div>
               <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div className="h-full bg-blue-600 rounded-full" style={{ width: `${Math.min(100, (9 / Math.max(1, user.dailyGoal)) * 100)}%` }} />
+                <div className="h-full bg-blue-600 rounded-full" style={{ width: `${Math.min(100, ((lastResult?.attempted ?? 0) / Math.max(1, user.dailyGoal)) * 100)}%` }} />
               </div>
             </div>
             <div>
               <div className="flex justify-between font-semibold mb-1">
                 <span>Weekly Progress</span>
-                <span>48 / {user.weeklyGoal} Qs</span>
+                <span>{recentResults.reduce((s: number, r: any) => s + (r.attempted ?? 0), 0)} / {user.weeklyGoal} Qs</span>
               </div>
               <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, (48 / Math.max(1, user.weeklyGoal)) * 100)}%` }} />
+                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, (recentResults.reduce((s: number, r: any) => s + (r.attempted ?? 0), 0) / Math.max(1, user.weeklyGoal)) * 100)}%` }} />
               </div>
             </div>
           </div>
@@ -401,8 +412,21 @@ export default function DashboardPage() {
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
           <h2 className="font-bold text-slate-900 dark:text-white text-sm mb-3">Recent Activity</h2>
           <div className="space-y-2.5">
-            {recentResults.length === 0 ? (
-              <p className="text-xs text-slate-500">No recent completed tests.</p>
+            {data.pendingAttempts?.map((att: any) => (
+              <Link
+                key={att.attemptId}
+                href={`/exam/${att.attemptId}`}
+                className="block p-3 rounded-xl border border-amber-200 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/70 transition"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{att.title}</span>
+                  <span className="text-[10px] font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">RESUME</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">In progress · Click to continue exam</div>
+              </Link>
+            ))}
+            {recentResults.length === 0 && (!data.pendingAttempts || data.pendingAttempts.length === 0) ? (
+              <p className="text-xs text-slate-500">No recent completed tests yet — start a mock test to see your own activity here.</p>
             ) : (
               recentResults.map((r: any) => (
                 <Link
