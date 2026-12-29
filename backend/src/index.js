@@ -12,7 +12,10 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
 const PORT = Number(process.env.PORT || 4000);
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+const RAW_AI_URL = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const AI_SERVICE_URL = RAW_AI_URL.startsWith('http://') || RAW_AI_URL.startsWith('https://')
+  ? RAW_AI_URL
+  : `https://${RAW_AI_URL}`;
 const JWT_SECRET = process.env.JWT_SECRET || 'gatepulse-dev-secret-2027';
 
 // Initialize MongoDB (migrates existing local JSON data automatically on first run!)

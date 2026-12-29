@@ -31,5 +31,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
+# Netlify local link state
+.netlify/
+
 # Runtime database file (auto-seeded on backend startup)
 backend/data/db.json

@@ -28,6 +28,17 @@ let connected = false;
 let activeUri = null;
 let syncing = false;
 let syncQueued = null;
+// Tracks serialized JSON per (collection -> key) so Atlas M0 only writes changed docs!
+const syncedHashes = new Map();
+
+function getColHashMap(col) {
+  let m = syncedHashes.get(col);
+  if (!m) {
+    m = new Map();
+    syncedHashes.set(col, m);
+  }
+  return m;
+}
 
 function getDocKey(col, doc) {
   const pk = PRIMARY_KEYS[col];
@@ -86,39 +97,57 @@ export async function loadAllFromMongo() {
   for (const col of COLLECTIONS) {
     const Model = getModel(col);
     const docs = await Model.find({}).lean();
-    loaded[col] = docs.map(({ _id, _gpKey, ...rest }) => rest);
+    const hMap = getColHashMap(col);
+    hMap.clear();
+    loaded[col] = docs.map(({ _id, _gpKey, ...rest }) => {
+      const key = _gpKey || getDocKey(col, rest);
+      if (key) hMap.set(key, JSON.stringify(rest));
+      return rest;
+    });
     totalDocs += docs.length;
   }
   return totalDocs > 0 ? loaded : null;
 }
 
-async function performSync(stateSnapshot) {
+async function performSync(stateSnapshot, forceAll = false) {
   if (!isMongoConnected()) return;
   for (const col of COLLECTIONS) {
     const Model = getModel(col);
     const list = Array.isArray(stateSnapshot[col]) ? stateSnapshot[col] : [];
-    const keyedDocs = list
-      .map((item) => {
-        const key = getDocKey(col, item);
-        return key ? { ...item, _gpKey: key } : null;
-      })
-      .filter(Boolean);
+    const hMap = getColHashMap(col);
+    const seenKeys = new Set();
+    const ops = [];
 
-    if (keyedDocs.length === 0) {
-      await Model.deleteMany({});
-      continue;
+    for (const item of list) {
+      const key = getDocKey(col, item);
+      if (!key) continue;
+      seenKeys.add(key);
+      const serialized = JSON.stringify(item);
+      if (!forceAll && hMap.get(key) === serialized) continue;
+      ops.push({
+        replaceOne: {
+          filter: { _gpKey: key },
+          replacement: { ...item, _gpKey: key },
+          upsert: true,
+        },
+      });
+      hMap.set(key, serialized);
     }
 
-    const keys = keyedDocs.map((d) => d._gpKey);
-    const ops = keyedDocs.map((doc) => ({
-      replaceOne: {
-        filter: { _gpKey: doc._gpKey },
-        replacement: doc,
-        upsert: true,
-      },
-    }));
-    await Model.bulkWrite(ops, { ordered: false });
-    await Model.deleteMany({ _gpKey: { $nin: keys } });
+    const removedKeys = [];
+    for (const oldKey of hMap.keys()) {
+      if (!seenKeys.has(oldKey)) {
+        removedKeys.push(oldKey);
+      }
+    }
+
+    if (ops.length > 0) {
+      await Model.bulkWrite(ops, { ordered: false });
+    }
+    if (removedKeys.length > 0) {
+      await Model.deleteMany({ _gpKey: { $in: removedKeys } });
+      removedKeys.forEach((k) => hMap.delete(k));
+    }
   }
 }
 
@@ -146,5 +175,5 @@ export function scheduleMongoSync(state) {
 
 export async function flushMongoSync(state) {
   if (!isMongoConnected()) return;
-  await performSync(JSON.parse(JSON.stringify(state)));
+  await performSync(JSON.parse(JSON.stringify(state)), true);
 }
